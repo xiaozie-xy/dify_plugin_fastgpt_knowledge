@@ -1,7 +1,7 @@
 # FastGPT Knowledge Retrieval
 
 **Author:** xiaozie-xy  
-**Version:** 0.0.1  
+**Version:** 0.0.2  
 **Type:** Tool plugin
 
 ## Overview
@@ -12,7 +12,7 @@ It helps developers who want to use a FastGPT knowledge base from Dify. Search p
 
 ## Features
 
-- **Runtime dataset selection.** Each run searches the knowledge base given by `datasetId`.
+- **Dataset selection.** Pick from Select dataset in input variables, or pass / bind `datasetId` (ID wins when set).
 - **Search mode.** Semantic, full-text, or mixed search.
 - **Semantic search weight.** For mixed search, set the vector weight.
 - **Citation limit and similarity.** `limit` is a token budget, not top K. Use `similarity` to filter results.
@@ -23,7 +23,7 @@ It helps developers who want to use a FastGPT knowledge base from Dify. Search p
 
 ## Installation
 
-Upload `fastgpt_knowledge-0.0.1.difypkg` on the Dify plugins page. If a self-hosted instance rejects the unsigned local package, turn off forced plugin signature checks in the deployment configuration and install it again. Then enter the FastGPT site URL and an API key.
+Upload `fastgpt_knowledge-0.0.2.difypkg` on the Dify plugins page. If a self-hosted instance rejects the unsigned local package, turn off forced plugin signature checks in the deployment configuration and install it again. Then enter the FastGPT site URL and an API key.
 
 ## Configuration
 
@@ -42,26 +42,27 @@ Configure these once. This key is not a key from an application publish page.
 
 | Parameter | Description | Required |
 |-----------|-------------|:--------:|
-| `datasetId` | FastGPT dataset ID for this run. | Yes |
+| `datasetSelect` | Select dataset from the saved FastGPT account. Used when `datasetId` is empty. Choose (None) to clear. | No |
+| `datasetId` | FastGPT dataset ID for this run. When filled or bound to a variable, it overrides Select dataset. Choose either this or Select dataset. | No |
 | `text` | Content to search. | Yes |
-| `searchMode` | `embedding`, `fullTextRecall`, or `mixedRecall`. | No |
-| `embeddingWeight` | From 0 to 1. Sent only when search mode is mixed. | No |
-| `usingReRank` | Whether FastGPT reranks the result. When off, the rerank model and weight are not sent. | No |
-| `rerankModelId` | Rerank model from the saved FastGPT account. Sent only when rerank is on. | No |
-| `rerankWeight` | From 0 to 1. Sent only when rerank is on. Default 0.5. | No |
-| `datasetSearchUsingExtensionQuery` | Rewrite the query before search. When off, the extension model and background are not sent. | No |
-| `datasetSearchExtensionModelId` | Language model from the saved FastGPT account. Sent only when query extension is on. | No |
-| `datasetSearchExtensionBg` | Background for query rewriting. When extension is on, an empty value is still sent as an empty string. | No |
 
 **Set on the tool node**
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `queryImageUrls` | Comma-separated FastGPT temporary image keys. Leave empty for text search; the request then sends `[]`. Public URLs and Dify file IDs are not accepted. | Empty |
+| `searchMode` | `embedding`, `fullTextRecall`, or `mixedRecall`. | embedding |
+| `embeddingWeight` | From 0 to 1. Sent only when search mode is mixed. | 0.5 |
 | `limit` | Maximum cited tokens, from 1 to 20000. | 5000 |
 | `similarity` | Minimum relevance from 0 to 1. Applied to semantic search and reranked results. 0 keeps every recalled chunk. | 0 |
+| `usingReRank` | Whether FastGPT reranks the result. When off, the rerank model and weight are not sent. | false |
+| `rerankModelId` | Rerank model from the saved FastGPT account. Sent only when rerank is on. | Empty |
+| `rerankWeight` | From 0 to 1. Sent only when rerank is on. | 0.5 |
+| `datasetSearchUsingExtensionQuery` | Rewrite the query before search. When off, the extension model and background are not sent. | false |
+| `datasetSearchExtensionModelId` | Language model from the saved FastGPT account. Sent only when query extension is on. | Empty |
+| `datasetSearchExtensionBg` | Background for query rewriting. When extension is on, an empty value is still sent as an empty string. | Empty |
+| `queryImageUrls` | Comma-separated FastGPT temporary image keys. Leave empty for text search; the request then sends `[]`. Public URLs and Dify file IDs are not accepted. | Empty |
 
-Save the FastGPT URL and API key successfully before opening a model dropdown. The plugin loads `GET /api/core/ai/model/catalog` and submits the selected FastGPT model ID. If credentials are not saved yet, the dropdown shows a message asking you to save them first.
+Save the FastGPT URL and API key successfully before opening a dropdown. The dataset list uses `POST /api/core/dataset/listV2` (falls back to `list`). Model lists use `GET /api/core/ai/model/catalog`. Provide either `datasetId` or `datasetSelect`; when both are set, `datasetId` wins.
 
 ## Screenshots
 
@@ -69,26 +70,24 @@ Parameters follow FastGPT's knowledge-base search settings, such as search mode,
 
 ![FastGPT knowledge search settings](_assets/fastgpt-search-config.png)
 
-In the Dify tool node, dataset ID, search text, search mode, semantic weight, rerank, and query extension live under input variables:
+In the Dify tool node, input variables are Select dataset (dropdown, with (None) to clear), dataset ID (bindable; choose either), and the search text; settings continue from search mode:
 
 ![Dify node input variables](_assets/dify-node-inputs-top.png)
 
-Temporary image keys, max tokens, and minimum similarity are in the node settings block:
+Settings also cover similarity, rerank (model and weight), query extension (model and background), and temporary image keys. Rerank and query-extension models load from the saved FastGPT account:
 
 ![Dify node settings](_assets/dify-node-inputs-settings.png)
-
-Rerank and query-extension models use a dynamic dropdown loaded from the saved FastGPT account:
-
-![Model dynamic dropdown](_assets/dify-node-model-dropdown.png)
-
-In current Dify builds, opening a `dynamic-select` in the tool node settings zone (`form: form`) may not send the saved plugin credentials, so the list fails to load. Rerank and query-extension model fields therefore stay in the input variables zone (`form: llm`) for now. After Dify merges a fix, these model selectors may move back into settings.
 
 ## Examples
 
 Semantic search of one knowledge base:
 
 ```text
+# Option A: pass the ID in input variables
 datasetId: your-dataset-id
+text: content to search
+
+# Option B: pick datasetSelect in settings and leave datasetId empty
 text: content to search
 searchMode: embedding
 limit: 5000
@@ -114,11 +113,12 @@ similarity: 0.13
 
 ```text
 Start
-  datasetId = FastGPT dataset ID for this task
+  datasetId = FastGPT dataset ID for this task (optional; or pick datasetSelect in settings)
   text      = content to search
         |
         v
 FastGPT Knowledge Retrieval
+  Resolve datasetId / datasetSelect
   Build the searchTest body from searchMode / rerank / query extension
   Call FastGPT {base}/api/core/dataset/searchTest
         |
@@ -147,11 +147,12 @@ The JSON message also includes `duration`, `limit`, `searchMode`, `usingReRank`,
 - Semantic search weight is sent only for mixed search. When rerank or query extension is off, the related model and weight (or background) are not sent.
 - If the account is neither the dataset creator nor a collaborator, search returns `unAuthDataset`.
 - This plugin does not create, upload to, or delete FastGPT knowledge bases.
-- Model dropdowns need saved plugin credentials. The settings zone cannot reliably trigger dynamic select yet, so model fields stay in input variables for now.
+- Select dataset and model dropdowns need saved plugin credentials; Select dataset is in input variables, models are in settings.
+- Provide at least one of `datasetId` or `datasetSelect`; when both are set, `datasetId` wins.
 
 ## Requirements
 
-- Dify 1.17.1 or newer
+- Dify 1.20.0 or newer
 - A FastGPT API key created by the dataset creator or a collaborator on that dataset
 - Python 3.12
 

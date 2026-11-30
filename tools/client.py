@@ -86,11 +86,25 @@ def require_unit_interval(name: str, value: float) -> float:
     return value
 
 
-def build_search_body(parameters: dict[str, Any]) -> dict[str, Any]:
+DATASET_SELECT_NONE = "__none__"
+
+
+def resolve_dataset_id(parameters: dict[str, Any]) -> str:
+    """Prefer input datasetId; fall back to settings datasetSelect."""
     dataset_id = optional_text(parameters.get("datasetId"))
+    if dataset_id:
+        return dataset_id
+    selected = optional_text(parameters.get("datasetSelect"))
+    if selected and selected != DATASET_SELECT_NONE:
+        return selected
+    raise ValueError(
+        "请填写知识库 ID，或在「选择知识库」下拉中选择一个知识库。"
+    )
+
+
+def build_search_body(parameters: dict[str, Any]) -> dict[str, Any]:
+    dataset_id = resolve_dataset_id(parameters)
     text = optional_text(parameters.get("text"))
-    if not dataset_id:
-        raise ValueError("datasetId 不能为空。请填写 FastGPT 知识库 ID。")
     if not text:
         raise ValueError("text 不能为空。请填写需要检索的内容。")
 
@@ -299,6 +313,10 @@ MODEL_PARAMETER_TYPES = {
     "datasetSearchExtensionModelId": "llm",
 }
 
+DATASET_LIST_PAGE_SIZE = 100
+DATASET_LIST_MAX_PAGES = 20
+FOLDER_TYPES = {"folder"}
+
 
 def list_model_options(credentials: dict[str, Any], model_type: str) -> list[dict[str, str]]:
     api_base = optional_text(credentials.get("api_base"))
@@ -337,6 +355,94 @@ def list_model_options(credentials: dict[str, Any], model_type: str) -> list[dic
         kind = "重排模型" if model_type == "rerank" else "语言模型"
         raise ValueError(f"当前账号没有可用的{kind}。请确认凭证已保存，且该账号在 FastGPT 中启用了对应模型。")
     return options
+
+
+def list_dataset_options(credentials: dict[str, Any]) -> list[dict[str, str]]:
+    api_base = optional_text(credentials.get("api_base"))
+    api_key = optional_text(credentials.get("api_key"))
+    if not api_base or not api_key:
+        raise ValueError("请先填写并保存 FastGPT 地址和 API Key。保存成功后，再打开知识库下拉。")
+    base = normalize_base_url(api_base)
+    try:
+        items = _list_dataset_items(base, api_key)
+    except FastGPTApiError as exc:
+        if exc.status == 401:
+            raise ValueError("FastGPT API Key 无效。请重新保存凭证后，再打开知识库下拉。") from exc
+        if exc.status == 403:
+            raise ValueError("当前密钥没有列出知识库的权限。") from exc
+        raise
+    options: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = optional_text(item.get("type")) or "dataset"
+        if kind in FOLDER_TYPES:
+            continue
+        dataset_id = optional_text(item.get("_id")) or optional_text(item.get("id"))
+        if not dataset_id or dataset_id in seen:
+            continue
+        seen.add(dataset_id)
+        name = optional_text(item.get("name")) or dataset_id
+        option = {"value": dataset_id, "label": name}
+        avatar = optional_text(item.get("avatar"))
+        if avatar and avatar.startswith(("http://", "https://")):
+            option["icon"] = avatar
+        options.append(option)
+    options.sort(key=lambda option: option["label"].lower())
+    if not options:
+        raise ValueError("当前账号没有可用的知识库。请确认凭证已保存，且该账号下已有知识库。")
+    return options
+
+
+def _list_dataset_items(base: str, api_key: str) -> list[Any]:
+    try:
+        return _list_dataset_items_v2(base, api_key)
+    except FastGPTApiError as exc:
+        if exc.status not in {404, 405}:
+            raise
+    return _list_dataset_items_v1(base, api_key)
+
+
+def _list_dataset_items_v2(base: str, api_key: str) -> list[Any]:
+    items: list[Any] = []
+    offset = 0
+    for _ in range(DATASET_LIST_MAX_PAGES):
+        payload = request_json(
+            "POST",
+            f"{base}/core/dataset/listV2",
+            api_key,
+            {"offset": offset, "pageSize": DATASET_LIST_PAGE_SIZE},
+        )
+        data = unwrap_data(payload)
+        page = _dataset_list_page(data)
+        if not page:
+            break
+        items.extend(page)
+        if len(page) < DATASET_LIST_PAGE_SIZE:
+            break
+        offset += len(page)
+    return items
+
+
+def _list_dataset_items_v1(base: str, api_key: str) -> list[Any]:
+    payload = request_json("POST", f"{base}/core/dataset/list", api_key, {"parentId": None})
+    data = unwrap_data(payload)
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and isinstance(data.get("list"), list):
+        return data["list"]
+    return []
+
+
+def _dataset_list_page(data: Any) -> list[Any]:
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        listed = data.get("list")
+        if isinstance(listed, list):
+            return listed
+    return []
 
 
 def _catalog_models(payload: Any) -> list[Any]:

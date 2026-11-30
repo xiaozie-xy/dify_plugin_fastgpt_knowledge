@@ -8,19 +8,30 @@ description:
   human:
     en_US: Retrieve chunks from the FastGPT knowledge base identified by datasetId. Search parameters match the FastGPT searchTest API.
     zh_Hans: 按 datasetId 检索指定的 FastGPT 知识库。检索参数与 FastGPT 的 searchTest 接口一致。
-  llm: Retrieve text chunks from a FastGPT knowledge base. datasetId selects the knowledge base and text is the search query.
+  llm: Retrieve text chunks from a FastGPT knowledge base. Pass datasetId when known, otherwise the preset datasetSelect is used. text is the search query.
 parameters:
+  - name: datasetSelect
+    type: dynamic-select
+    required: false
+    form: llm
+    label:
+      en_US: Select dataset
+      zh_Hans: 选择知识库
+    human_description:
+      en_US: Pick a FastGPT dataset from the saved account. Used when datasetId is empty. Choose (None) to clear. Save credentials before opening this list.
+      zh_Hans: 从已保存账号中选择知识库。知识库 ID 为空时使用此项。选「不选择」可清空。请先保存插件凭证再打开下拉。
+    llm_description: Optional FastGPT dataset picked from the account list. Use this when datasetId is not provided.
   - name: datasetId
     type: string
-    required: true
+    required: false
     form: llm
     label:
       en_US: datasetId
       zh_Hans: 知识库 ID
     human_description:
-      en_US: FastGPT dataset ID.
-      zh_Hans: FastGPT 知识库 ID。
-    llm_description: FastGPT dataset ID. Pass the ID that matches the current task. Do not guess this value.
+      en_US: FastGPT dataset ID for this run. When filled or bound to a variable, it overrides Select dataset. Choose either this or Select dataset.
+      zh_Hans: 本次检索的 FastGPT 知识库 ID。填写或绑定变量后优先于“选择知识库”。与“选择知识库”二选一。
+    llm_description: FastGPT dataset ID. Pass the ID that matches the current task when you know it. Leave empty only when Select dataset is set. Do not guess this value.
   - name: text
     type: string
     required: true
@@ -32,48 +43,11 @@ parameters:
       en_US: Content to search.
       zh_Hans: 需要检索的内容。
     llm_description: Search text sent to FastGPT as text. Do not include formatting instructions.
-  - name: queryImageUrls
-    type: string
-    required: false
-    form: form
-    label:
-      en_US: queryImageUrls
-      zh_Hans: 图片临时 key
-    human_description:
-      en_US: "Optional FastGPT temp keys, separated by commas. Leave empty for text search. The request then sends queryImageUrls as an empty array. Public URLs and Dify file IDs are not accepted."
-      zh_Hans: 可选。FastGPT 预签名返回的临时 key，多个用逗号分隔。文本检索留空，请求里会发送空数组。不能填公网 URL 或 Dify 文件 ID。
-    llm_description: Optional comma-separated FastGPT temporary image keys. Leave empty for text-only search. Do not pass public URLs or Dify file IDs.
-  - name: limit
-    type: number
-    required: false
-    default: 5000
-    min: 1
-    max: 20000
-    form: form
-    label:
-      en_US: limit
-      zh_Hans: 最大 Token
-    human_description:
-      en_US: Maximum tokens in the cited result, from 1 to 20000. FastGPT uses a token budget instead of top K.
-      zh_Hans: 引用结果的最大 Token 数，范围 1 到 20000。FastGPT 用 Token 上限控制返回量，而不是 top K。
-  - name: similarity
-    type: number
-    required: false
-    default: 0
-    min: 0
-    max: 1
-    form: form
-    label:
-      en_US: similarity
-      zh_Hans: 最低相关度
-    human_description:
-      en_US: Minimum relevance from 0 to 1. FastGPT applies it to semantic search and to reranked results. 0 keeps every recalled chunk.
-      zh_Hans: 最低相关度，范围 0 到 1。语义检索和重排后的结果会用它过滤。0 表示不过滤。
   - name: searchMode
     type: select
     required: false
     default: embedding
-    form: llm
+    form: form
     label:
       en_US: searchMode
       zh_Hans: 搜索模式
@@ -100,18 +74,44 @@ parameters:
     default: 0.5
     min: 0
     max: 1
-    form: llm
+    form: form
     label:
       en_US: Semantic search weight
       zh_Hans: 语义检索权重
     human_description:
       en_US: Semantic search weight from 0 to 1. Sent only when searchMode is mixedRecall. Default is 0.5.
       zh_Hans: 语义检索权重，范围 0 到 1。仅在混合检索时发送。默认 0.5。
+  - name: limit
+    type: number
+    required: false
+    default: 5000
+    min: 1
+    max: 20000
+    form: form
+    label:
+      en_US: limit
+      zh_Hans: 最大 Token
+    human_description:
+      en_US: Maximum tokens in the cited result, from 1 to 20000. FastGPT uses a token budget instead of top K.
+      zh_Hans: 引用结果的最大 Token 数，范围 1 到 20000。FastGPT 用 Token 上限控制返回量，而不是 top K。
+  - name: similarity
+    type: number
+    required: false
+    default: 0
+    min: 0
+    max: 1
+    form: form
+    label:
+      en_US: similarity
+      zh_Hans: 最低相关度
+    human_description:
+      en_US: Minimum relevance from 0 to 1. FastGPT applies it to semantic search and to reranked results. 0 keeps every recalled chunk.
+      zh_Hans: 最低相关度，范围 0 到 1。语义检索和重排后的结果会用它过滤。0 表示不过滤。
   - name: usingReRank
     type: boolean
     required: false
     default: false
-    form: llm
+    form: form
     label:
       en_US: usingReRank
       zh_Hans: 使用重排
@@ -121,7 +121,7 @@ parameters:
   - name: rerankModelId
     type: dynamic-select
     required: false
-    form: llm
+    form: form
     label:
       en_US: rerankModelId
       zh_Hans: 重排模型
@@ -134,7 +134,7 @@ parameters:
     default: 0.5
     min: 0
     max: 1
-    form: llm
+    form: form
     label:
       en_US: rerankWeight
       zh_Hans: 重排权重
@@ -145,7 +145,7 @@ parameters:
     type: boolean
     required: false
     default: false
-    form: llm
+    form: form
     label:
       en_US: datasetSearchUsingExtensionQuery
       zh_Hans: 问题优化
@@ -155,7 +155,7 @@ parameters:
   - name: datasetSearchExtensionModelId
     type: dynamic-select
     required: false
-    form: llm
+    form: form
     label:
       en_US: datasetSearchExtensionModelId
       zh_Hans: 问题优化模型
@@ -165,13 +165,24 @@ parameters:
   - name: datasetSearchExtensionBg
     type: string
     required: false
-    form: llm
+    form: form
     label:
       en_US: datasetSearchExtensionBg
       zh_Hans: 问题优化背景
     human_description:
       en_US: Background text for query rewriting. When query extension is on, an empty value is still sent as an empty string.
       zh_Hans: 问题优化时的背景说明。问题优化打开时，留空也会发送空字符串。
+  - name: queryImageUrls
+    type: string
+    required: false
+    form: form
+    label:
+      en_US: queryImageUrls
+      zh_Hans: 图片临时 key
+    human_description:
+      en_US: "Optional FastGPT temp keys, separated by commas. Leave empty for text search. The request then sends queryImageUrls as an empty array. Public URLs and Dify file IDs are not accepted."
+      zh_Hans: 可选。FastGPT 预签名返回的临时 key，多个用逗号分隔。文本检索留空，请求里会发送空数组。不能填公网 URL 或 Dify 文件 ID。
+    llm_description: Optional comma-separated FastGPT temporary image keys. Leave empty for text-only search. Do not pass public URLs or Dify file IDs.
 output_schema:
   type: object
   properties:
